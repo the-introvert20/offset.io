@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   getGoogleConfig,
+  getRequestOrigin,
   isGoogleAuthAvailable,
   generateOAuthState,
   buildGoogleAuthUrl,
@@ -10,13 +11,13 @@ import {
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
+  const origin = getRequestOrigin(req);
   try {
-    const origin = req.nextUrl.origin;
     const config = getGoogleConfig(origin);
 
     if (!isGoogleAuthAvailable()) {
       console.warn('Google OAuth is not configured. Missing GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET.');
-      const loginUrl = new URL('/auth/login', req.url);
+      const loginUrl = new URL('/auth/login', origin);
       loginUrl.searchParams.set('error', 'google_not_configured');
       return NextResponse.redirect(loginUrl);
     }
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
     return response;
   } catch (error) {
     console.error('Error initiating Google OAuth:', error);
-    const loginUrl = new URL('/auth/login', req.url);
+    const loginUrl = new URL('/auth/login', origin);
     loginUrl.searchParams.set('error', 'oauth_init_failed');
     return NextResponse.redirect(loginUrl);
   }

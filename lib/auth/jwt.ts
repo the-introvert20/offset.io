@@ -1,7 +1,7 @@
 import { SignJWT, jwtVerify } from 'jose';
 
 function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
+  const secret = process.env.JWT_SECRET?.trim();
   if (!secret) {
     if (process.env.NODE_ENV !== 'development') {
       throw new Error('JWT_SECRET environment variable is required in all non-development environments');
@@ -11,7 +11,9 @@ function getJwtSecret(): string {
   return secret;
 }
 
-const secretKey = new TextEncoder().encode(getJwtSecret());
+function getSecretKey(): Uint8Array {
+  return new TextEncoder().encode(getJwtSecret());
+}
 
 export interface TokenPayload {
   userId: string;
@@ -26,12 +28,12 @@ export async function signToken(payload: TokenPayload): Promise<string> {
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('7d')
-    .sign(secretKey);
+    .sign(getSecretKey());
 }
 
 export async function verifyToken(token: string): Promise<TokenPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, secretKey);
+    const { payload } = await jwtVerify(token, getSecretKey());
     if (!payload || !payload.userId || typeof payload.userId !== 'string') {
       return null;
     }

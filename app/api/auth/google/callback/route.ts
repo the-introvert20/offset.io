@@ -4,6 +4,7 @@ import { signToken } from '@/lib/auth/jwt';
 import { COOKIE_NAME } from '@/lib/auth/session';
 import {
   getGoogleConfig,
+  getRequestOrigin,
   verifyOAuthState,
   exchangeCodeForTokens,
   fetchGoogleUserInfo,
@@ -13,7 +14,7 @@ import {
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const origin = req.nextUrl.origin;
+  const origin = getRequestOrigin(req);
   const config = getGoogleConfig(origin);
   const searchParams = req.nextUrl.searchParams;
 
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
   // Handle OAuth cancellation or errors from Google
   if (errorParam) {
     console.warn('Google OAuth returned error:', errorParam);
-    const loginUrl = new URL('/auth/login', req.url);
+    const loginUrl = new URL('/auth/login', origin);
     if (errorParam === 'access_denied') {
       loginUrl.searchParams.set('error', 'cancelled');
     } else {
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
 
   // Validate presence of code and state
   if (!code || !state) {
-    const loginUrl = new URL('/auth/login', req.url);
+    const loginUrl = new URL('/auth/login', origin);
     loginUrl.searchParams.set('error', 'invalid_request');
     const response = NextResponse.redirect(loginUrl);
     response.cookies.delete(OAUTH_STATE_COOKIE_NAME);
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest) {
 
   if (!isValid) {
     console.warn('Invalid or expired OAuth state token');
-    const loginUrl = new URL('/auth/login', req.url);
+    const loginUrl = new URL('/auth/login', origin);
     loginUrl.searchParams.set('error', 'invalid_state');
     const response = NextResponse.redirect(loginUrl);
     response.cookies.delete(OAUTH_STATE_COOKIE_NAME);
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
     const googleUser = await fetchGoogleUserInfo(tokens.access_token);
 
     if (!googleUser || !googleUser.email || !googleUser.sub) {
-      const loginUrl = new URL('/auth/login', req.url);
+      const loginUrl = new URL('/auth/login', origin);
       loginUrl.searchParams.set('error', 'profile_missing');
       const response = NextResponse.redirect(loginUrl);
       response.cookies.delete(OAUTH_STATE_COOKIE_NAME);
@@ -74,7 +75,7 @@ export async function GET(req: NextRequest) {
 
     if (!googleUser.email_verified) {
       console.warn('Google account email is not verified:', googleUser.email);
-      const loginUrl = new URL('/auth/login', req.url);
+      const loginUrl = new URL('/auth/login', origin);
       loginUrl.searchParams.set('error', 'unverified_google_email');
       const response = NextResponse.redirect(loginUrl);
       response.cookies.delete(OAUTH_STATE_COOKIE_NAME);
@@ -105,7 +106,7 @@ export async function GET(req: NextRequest) {
         // PRE-HIJACKING PROTECTION: Block linking if the existing account's email is unverified
         if (!existingByEmail.emailVerified) {
           console.warn('Attempted OAuth link to unverified password account:', email);
-          const loginUrl = new URL('/auth/login', req.url);
+          const loginUrl = new URL('/auth/login', origin);
           loginUrl.searchParams.set('error', 'unverified_account');
           const response = NextResponse.redirect(loginUrl);
           response.cookies.delete(OAUTH_STATE_COOKIE_NAME);
@@ -174,7 +175,7 @@ export async function GET(req: NextRequest) {
       destination = '/onboarding';
     }
 
-    const destinationUrl = new URL(destination, req.url);
+    const destinationUrl = new URL(destination, origin);
     const response = NextResponse.redirect(destinationUrl);
 
     // Set session cookie
@@ -192,7 +193,7 @@ export async function GET(req: NextRequest) {
     return response;
   } catch (error) {
     console.error('Google OAuth callback handler error:', error);
-    const loginUrl = new URL('/auth/login', req.url);
+    const loginUrl = new URL('/auth/login', origin);
     loginUrl.searchParams.set('error', 'oauth_callback_failed');
     const response = NextResponse.redirect(loginUrl);
     response.cookies.delete(OAUTH_STATE_COOKIE_NAME);

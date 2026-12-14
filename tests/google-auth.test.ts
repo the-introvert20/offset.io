@@ -5,6 +5,7 @@ import {
   verifyOAuthState,
   buildGoogleAuthUrl,
   getGoogleConfig,
+  getRequestOrigin,
   isGoogleAuthAvailable,
   OAUTH_STATE_COOKIE_NAME,
 } from '../lib/auth/google';
@@ -449,5 +450,41 @@ describe('Email/Password Login Route with Google Accounts', () => {
 
     expect(res.status).toBe(400);
     expect(data.error).toContain('Google Sign-In');
+  });
+});
+
+describe('Vercel Deployment Origin & Redirect URI Resolution', () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  it('derives public origin from x-forwarded-host and x-forwarded-proto headers', () => {
+    const req = new NextRequest('http://localhost:3000/api/auth/google', {
+      headers: {
+        'x-forwarded-host': 'offset-io.vercel.app',
+        'x-forwarded-proto': 'https',
+      },
+    });
+    expect(getRequestOrigin(req)).toBe('https://offset-io.vercel.app');
+  });
+
+  it('ignores stale localhost GOOGLE_REDIRECT_URI when handling a deployed origin', () => {
+    process.env.GOOGLE_CLIENT_ID = 'client-id';
+    process.env.GOOGLE_CLIENT_SECRET = 'client-secret';
+    process.env.GOOGLE_REDIRECT_URI = 'http://localhost:3000/api/auth/google/callback';
+
+    const config = getGoogleConfig('https://offset-io.vercel.app');
+    expect(config.redirectUri).toBe('https://offset-io.vercel.app/api/auth/google/callback');
+  });
+
+  it('honors custom non-localhost GOOGLE_REDIRECT_URI when explicitly configured', () => {
+    process.env.GOOGLE_CLIENT_ID = 'client-id';
+    process.env.GOOGLE_CLIENT_SECRET = 'client-secret';
+    process.env.GOOGLE_REDIRECT_URI = 'https://app.offset.io/api/auth/google/callback';
+
+    const config = getGoogleConfig('https://offset-io.vercel.app');
+    expect(config.redirectUri).toBe('https://app.offset.io/api/auth/google/callback');
   });
 });

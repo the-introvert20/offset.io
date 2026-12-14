@@ -9,17 +9,50 @@ export interface GoogleConfig {
 }
 
 export function isGoogleAuthAvailable(): boolean {
-  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+  return Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
+}
+
+function isLocalhostUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url.trim());
+}
+
+export function getRequestOrigin(req: {
+  headers: { get(name: string): string | null };
+  nextUrl: { origin: string };
+}): string {
+  const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  if (forwardedHost) {
+    const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+    const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(forwardedHost);
+    const proto = forwardedProto || (isLocalHost ? 'http' : 'https');
+    return `${proto}://${forwardedHost}`;
+  }
+  return req.nextUrl.origin;
 }
 
 export function getGoogleConfig(requestOrigin?: string): GoogleConfig {
-  const clientId = process.env.GOOGLE_CLIENT_ID || '';
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET || '';
+  const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 
-  // Use configured redirect URI, or compute dynamically from request origin if available
-  let redirectUri = process.env.GOOGLE_REDIRECT_URI;
+  const configuredRedirectUri = process.env.GOOGLE_REDIRECT_URI?.trim();
+  const isProdDeployment = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const isNonLocalRequest = Boolean(requestOrigin) && !isLocalhostUrl(requestOrigin!);
+
+  // Ignore a stale localhost GOOGLE_REDIRECT_URI when deployed or handling a public origin
+  // (e.g., when .env.example's localhost default is copied into Vercel env vars).
+  const ignoreLocalhostOverride =
+    Boolean(configuredRedirectUri) &&
+    isLocalhostUrl(configuredRedirectUri!) &&
+    (isProdDeployment || isNonLocalRequest);
+
+  let redirectUri = ignoreLocalhostOverride ? undefined : configuredRedirectUri;
   if (!redirectUri) {
-    const origin = requestOrigin || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+    const vercelOrigin = process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
+      : process.env.VERCEL_URL
+        ? `https://${process.env.VERCEL_URL.trim()}`
+        : undefined;
+    const origin = requestOrigin || process.env.NEXT_PUBLIC_APP_URL?.trim() || vercelOrigin || 'http://localhost:3000';
     redirectUri = `${origin.replace(/\/$/, '')}/api/auth/google/callback`;
   }
 
